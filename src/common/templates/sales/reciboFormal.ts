@@ -2,15 +2,19 @@ import { Content, ContentColumns, TDocumentDefinitions } from 'pdfmake/interface
 
 interface SalesReceiptData {
   sale: {
+    id: number | string;
     code: string | null;
     state: string;
     personId: number;
     receptionist: string;
     createdAt: string | Date;
+    folderNumber?: number | string | null;
+    bankReceiptNumber?: string | null;
   };
   principalCustomer: {
     fullName: string;
     identityCard: string;
+    nup?: string | null;
   };
   payer: {
     customer: string | null;
@@ -18,6 +22,7 @@ interface SalesReceiptData {
     isThirdParty: boolean;
   };
   voucher: {
+    code: string | null;
     receiptNumber: string | null;
     description: string | null;
     paymentTypeState: string;
@@ -430,8 +435,18 @@ function buildHeader(data: SalesReceiptData): Content {
           {
             border: [false, false, false, false],
             margin: [8, 4, 0, 0],
-            text: `Nº ${saleCode(data)}`,
-            style: 'saleCodeValue',
+            stack: [
+              {
+                text: `Nº ${voucherCode(data)}`,
+                style: 'saleCodeValue',
+              },
+              {
+                text: `Nº Folder #${folderNumber(data)}`,
+                style: 'titleSub',
+                alignment: 'right',
+                margin: [0, 1, 0, 0],
+              },
+            ],
           },
         ],
       ],
@@ -444,77 +459,82 @@ function buildHeader(data: SalesReceiptData): Content {
 }
 
 function buildMainInformation(data: SalesReceiptData): Content {
+  const rows: unknown[][] = [
+    [
+      mainLabelCell('AFILIADO / REL.'),
+
+      {
+        text: `${customerName(data)}  ·  CI ${customerCi(data)}  ·  NUP ${customerNup(data)}`,
+        style: 'mainValue',
+        colSpan: 3,
+        verticalAlignment: 'middle',
+      },
+      {},
+      {},
+    ],
+
+    [
+      mainLabelCell('PAGADO POR'),
+
+      {
+        text: `${payerName(data)}  ·  CI ${payerCi(data)}`,
+        style: 'mainValue',
+        colSpan: 3,
+        verticalAlignment: 'middle',
+      },
+      {},
+      {},
+    ],
+
+    [
+      mainLabelCell('POR LA SUMA DE'),
+
+      {
+        text: amountToLiteral(totalAmount(data)),
+        style: 'mainValue',
+        colSpan: 3,
+        bold: true,
+        verticalAlignment: 'middle',
+      },
+      {},
+      {},
+    ],
+
+    [
+      mainLabelCell('TIPO DE PAGO'),
+
+      {
+        text: paymentType(data),
+        style: 'mainValue',
+        colSpan: 3,
+        bold: true,
+        verticalAlignment: 'middle',
+      },
+      {},
+      {},
+    ],
+  ];
+
+  if (data.payment.type?.shortened === 'BANK_DEPOSIT') {
+    rows.push([
+      mainLabelCell('Nro de Comprobante Bancario'),
+
+      {
+        text: fallback(data.sale.bankReceiptNumber),
+        style: 'mainValue',
+        colSpan: 3,
+        bold: true,
+        verticalAlignment: 'middle',
+      },
+      {},
+      {},
+    ]);
+  }
+
   return {
     table: {
       widths: [76, '*', 70, 112],
-
-      body: [
-        [
-          mainLabelCell('TITULAR'),
-
-          {
-            text: `${customerName(data)}  ·  CI ${customerCi(data)}`,
-            style: 'mainValue',
-            colSpan: 3,
-            verticalAlignment: 'middle',
-          },
-          {},
-          {},
-        ],
-
-        [
-          mainLabelCell('PAGADO POR'),
-
-          {
-            text: `${payerName(data)}  ·  CI ${payerCi(
-              data,
-            )}  ·  Tercero: ${yesNo(data.payer.isThirdParty)}`,
-            style: 'mainValue',
-            colSpan: 3,
-            verticalAlignment: 'middle',
-          },
-
-          {},
-          {},
-        ],
-
-        [
-          mainLabelCell('POR LA SUMA DE'),
-
-          {
-            text: amountToLiteral(totalAmount(data)),
-            style: 'mainValue',
-            colSpan: 3,
-            bold: true,
-            verticalAlignment: 'middle',
-          },
-
-          {},
-          {},
-        ],
-
-        [
-          mainLabelCell('TIPO DE PAGO'),
-
-          {
-            text: paymentType(data),
-            style: 'mainValue',
-            // colSpan: 2,
-            colSpan: 3,
-            bold: true,
-            verticalAlignment: 'middle',
-          },
-
-          {},
-          {},
-          // {
-          //   text: paymentLocation(data),
-          //   style: 'mainValue',
-          //   bold: true,
-          //   verticalAlignment: 'middle',
-          // },
-        ],
-      ],
+      body: rows,
     },
 
     layout: mainTableLayout(),
@@ -531,7 +551,6 @@ function mainLabelCell(text: string) {
 }
 
 function buildProductsBlock(data: SalesReceiptData): Content {
-  const showFolderNumber = data.products.some(isFolderProduct);
   const headerRow: unknown[] = [
     {
       text: 'POR CONCEPTO DE',
@@ -539,60 +558,30 @@ function buildProductsBlock(data: SalesReceiptData): Content {
       alignment: 'left',
       verticalAlignment: 'middle',
     },
+    {
+      text: 'PRECIO',
+      style: 'tableHeader',
+      alignment: 'right',
+      verticalAlignment: 'middle',
+    },
   ];
-
-  if (showFolderNumber) {
-    headerRow.push({
-      text: 'NRO DE FOLDER',
-      style: 'tableHeader',
-      alignment: 'center',
-      verticalAlignment: 'middle',
-    });
-  }
-
-  headerRow.push(
-    {
-      text: 'CANT.',
-      style: 'tableHeader',
-      verticalAlignment: 'middle',
-    },
-    {
-      text: 'P. UNIT.',
-      style: 'tableHeader',
-      alignment: 'right',
-      verticalAlignment: 'middle',
-    },
-    {
-      text: 'SUBTOTAL',
-      style: 'tableHeader',
-      alignment: 'right',
-      verticalAlignment: 'middle',
-    },
-  );
 
   const body: unknown[][] = [
     headerRow,
-
-    ...data.products.map((product, index) => productRow(product, index, showFolderNumber)),
+    ...data.products.map((product, index) => productRow(product, index)),
   ];
 
   if (data.products.length === 0) {
-    const columnCount = showFolderNumber ? 5 : 4;
-
     body.push([
       {
         text: 'Sin servicios registrados.',
         style: 'tableCell',
         alignment: 'center',
         verticalAlignment: 'middle',
-        colSpan: columnCount,
+        colSpan: 2,
         margin: [0, 3, 0, 3],
       },
-
       {},
-      {},
-      {},
-      ...(showFolderNumber ? [{}] : []),
     ]);
   }
 
@@ -603,7 +592,7 @@ function buildProductsBlock(data: SalesReceiptData): Content {
       {
         table: {
           headerRows: 1,
-          widths: showFolderNumber ? ['*', 124, 34, 54, 60] : ['*', 38, 58, 64],
+          widths: ['*', 100],
           body,
           dontBreakRows: true,
         },
@@ -652,46 +641,25 @@ function buildTotalBlock(data: SalesReceiptData): Content {
   } as Content;
 }
 
-function productRow(product: SaleProducts, index: number, showFolderNumber: boolean) {
+function productRow(product: SaleProducts, index: number) {
   const fillColor = index % 2 === 0 ? COLORS.white : COLORS.rowAlternate;
 
-  const row: unknown[] = [
+  return [
     {
-      text: fallback(product.name),
+      text: [
+        { text: fallback(product.name), bold: true },
+      ],
       style: 'tableCell',
       verticalAlignment: 'middle',
       fillColor,
     },
-  ];
-
-  if (showFolderNumber) {
-    row.push(folderNumbersCell(product, fillColor));
-  }
-
-  row.push(
-    {
-      text: fallback(product.amount),
-      style: 'tableCellCenter',
-      verticalAlignment: 'middle',
-      fillColor,
-    },
-
     {
       text: money(product.price),
       style: 'tableCellRight',
       verticalAlignment: 'middle',
       fillColor,
     },
-
-    {
-      text: money(product.total),
-      style: 'tableCellRight',
-      verticalAlignment: 'middle',
-      fillColor,
-    },
-  );
-
-  return row;
+  ];
 }
 
 function isFolderProduct(product: SaleProducts): boolean {
@@ -990,8 +958,12 @@ function totalTableLayout() {
   };
 }
 
-function saleCode(data: SalesReceiptData): string {
-  return fallback(data.sale.code);
+function voucherCode(data: SalesReceiptData): string {
+  return fallback(data.voucher.code ?? data.sale.code);
+}
+
+function folderNumber(data: SalesReceiptData): string {
+  return fallback(data.sale.folderNumber);
 }
 
 function totalAmount(data: SalesReceiptData): string {
@@ -1004,6 +976,10 @@ function customerName(data: SalesReceiptData): string {
 
 function customerCi(data: SalesReceiptData): string {
   return data.principalCustomer.identityCard ?? 'SIN CI';
+}
+
+function customerNup(data: SalesReceiptData): string {
+  return fallback(data.principalCustomer.nup);
 }
 
 function payerName(data: SalesReceiptData): string {
